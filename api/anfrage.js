@@ -152,7 +152,7 @@ Diese Nachricht wurde automatisch als Bestätigung Ihrer Stellplatzanfrage verse
             <td style="padding:30px 32px 20px 32px;">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td><img src="https://www.tiefgarage-kiel.de/assets/tiefgarage-kiel-logo.png" width="170" alt="Tiefgarage Kiel" style="display:block;border:0;outline:none;text-decoration:none;width:170px;height:auto;"></td>
+                  <td><img src="https://www.tiefgarage-kiel.de/assets/tiefgarage-kiel-signature.png" width="240" alt="Tiefgarage Kiel - Sicher! Zentral! Bequem!" style="display:block;border:0;outline:none;text-decoration:none;width:240px;max-width:100%;height:auto;"></td>
                 </tr>
               </table>
             </td>

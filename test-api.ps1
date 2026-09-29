@@ -1,14 +1,19 @@
 $uri = "https://www.tiefgarage-kiel.de/api/anfrage"
 
+
+# Calculate timestamp 3 seconds ago (to ensure timing check passes)
+$now = [DateTime]::UtcNow
+$unixEpoch = [DateTime]"1970-01-01T00:00:00Z"
+$timestamp = [int64](($now - $unixEpoch).TotalMilliseconds) - 3000
 $body = @{
     type = "PKW-Stellplatz - 108 € / Monat inkl. MwSt."
-    name = "Diagnose-Test"
-    email = "test@test.local"
-    phone = ""
+    name = "Dirk Wilkens"
+    email = "dirk@tiefgarage-kiel.de"
+    phone = "+49 431 555 1234"
     start = ""
-    message = ""
+    message = "Funktionstest Website - Formularintegration"
     company_website = ""
-    timestamp = 1725000000000
+    timestamp = $timestamp
 } | ConvertTo-Json
 
 $headers = @{
@@ -25,6 +30,7 @@ try {
         -Method Post `
         -Body $body `
         -Headers $headers `
+        -UseBasicParsing `
         -ErrorAction SilentlyContinue
 
     Write-Host "HTTP Status: $($response.StatusCode)"
