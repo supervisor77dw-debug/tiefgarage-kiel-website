@@ -125,7 +125,7 @@ ${startRow}Name: ${data.name}
 
 Tiefgarage Kiel
 Eckernförder Straße 85–87
-24118 Kiel
+24116 Kiel
 
 PKW-Stellplatz: 108 € / Monat inkl. MwSt.
 Motorrad: 59 € / Monat inkl. MwSt.
@@ -198,7 +198,7 @@ Diese Nachricht wurde automatisch als Bestätigung Ihrer Stellplatzanfrage verse
           <tr>
             <td style="padding:26px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;color:#1F2933;">
               <h2 style="margin:0 0 10px 0;font-size:18px;line-height:25px;font-weight:bold;color:#102F52;">Tiefgarage Kiel</h2>
-              <p style="margin:0;font-size:15px;line-height:23px;color:#66717D;">Eckernförder Straße 85–87<br>24118 Kiel</p>
+              <p style="margin:0;font-size:15px;line-height:23px;color:#66717D;">Eckernförder Straße 85–87<br>24116 Kiel</p>
               <p style="margin:14px 0 0 0;font-size:15px;line-height:23px;color:#1F2933;"><strong>PKW-Stellplatz:</strong> 108 € / Monat inkl. MwSt.<br><strong>Motorrad:</strong> 59 € / Monat inkl. MwSt.<br><strong>Zufahrtshöhe PKW:</strong> max. 1,90 m</p>
             </td>
           </tr>
@@ -212,7 +212,7 @@ Diese Nachricht wurde automatisch als Bestätigung Ihrer Stellplatzanfrage verse
           <tr>
             <td style="padding:18px 32px 22px 32px;border-top:1px solid #E2E6EA;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:16px;color:#66717D;">
               <strong style="color:#102F52;">Tiefgarage Kiel</strong><br>
-              Eckernförder Straße 85–87 · 24118 Kiel<br>
+              Eckernförder Straße 85–87 · 24116 Kiel<br>
               <a href="https://www.tiefgarage-kiel.de" style="color:#66717D;text-decoration:underline;">tiefgarage-kiel.de</a><br><br>
               Diese Nachricht wurde automatisch als Bestätigung Ihrer Stellplatzanfrage versendet.
             </td>
