@@ -1,0 +1,6 @@
+# Interne Unterlagen nicht ausliefern (outputDirectory ist der Projektordner)
+*.md
+README.txt
+*.ps1
+*.zip
+test

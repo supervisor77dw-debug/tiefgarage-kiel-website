@@ -16,6 +16,8 @@ const normalizeType = (typeStr) => {
 };
 
 const buildInternalEmail = (data) => {
+  // Eingaben in der HTML-Fassung nur als Text zeigen (die Klartextfassung bleibt unverändert)
+  const h = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, escapeHtml(v)]));
   const typeLabel = data.type;
   const text = `Neue Stellplatzanfrage über tiefgarage-kiel.de
 
@@ -66,30 +68,30 @@ tiefgarage-kiel.de`;
     </div>
     <div class="field">
       <strong>Stellplatzart:</strong>
-      <div class="field-value">${data.type}</div>
+      <div class="field-value">${h.type}</div>
     </div>
     <div class="field">
       <strong>Name:</strong>
-      <div class="field-value">${data.name}</div>
+      <div class="field-value">${h.name}</div>
     </div>
     <div class="field">
       <strong>Telefon:</strong>
-      <div class="field-value">${data.phone}</div>
+      <div class="field-value">${h.phone}</div>
     </div>
     <div class="field">
       <strong>E-Mail:</strong>
-      <div class="field-value">${data.email}</div>
+      <div class="field-value">${h.email}</div>
     </div>
     <div class="field">
       <strong>Gewünschter Mietbeginn:</strong>
-      <div class="field-value">${data.start || '(nicht angegeben)'}</div>
+      <div class="field-value">${h.start || '(nicht angegeben)'}</div>
     </div>
     <div class="field">
       <strong>Nachricht:</strong>
-      <div class="field-value">${data.message ? data.message.replace(/\n/g, '<br>') : '(keine Nachricht)'}</div>
+      <div class="field-value">${h.message ? h.message.replace(/\n/g, '<br>') : '(keine Nachricht)'}</div>
     </div>
     <div class="footer">
-      <p>Diese E-Mail wurde automatisch generiert. Bitte antworten Sie direkt an ${data.email}.</p>
+      <p>Diese E-Mail wurde automatisch generiert. Bitte antworten Sie direkt an ${h.email}.</p>
     </div>
   </div>
 </body>
@@ -280,8 +282,9 @@ export default async (req, res) => {
   log('body_parsed');
 
   // Honeypot check
-  diagnostics.honeypotEmpty = !company_website || company_website.trim().length === 0;
-  if (company_website && company_website.trim().length > 0) {
+  const honeypot = sanitizeString(company_website);
+  diagnostics.honeypotEmpty = honeypot.length === 0;
+  if (honeypot) {
     logError('spam_check', 'honeypot');
     return respond(200, { ok: true, message: 'Anfrage erhalten', requestId });
   }
@@ -310,7 +313,7 @@ export default async (req, res) => {
   const sanitizedEmail = sanitizeString(email, 254);
   const sanitizedStart = sanitizeString(start, 100);
   const sanitizedMessage = sanitizeString(message, 3000);
-  const normalizedType = normalizeType(type);
+  const normalizedType = normalizeType(sanitizeString(type, 100));
 
   if (!sanitizedName || !validateEmail(sanitizedEmail) || !normalizedType) {
     logError('validation', 'invalid_input');
