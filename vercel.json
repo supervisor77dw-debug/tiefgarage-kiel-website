@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "echo 'Static website with serverless functions'",
   "outputDirectory": ".",
+  "regions": ["fra1"],
   "redirects": [
     {
       "source": "/(.*)",

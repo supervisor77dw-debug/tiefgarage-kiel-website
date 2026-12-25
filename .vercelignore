@@ -1,6 +1,9 @@
-# Interne Unterlagen nicht ausliefern (outputDirectory ist der Projektordner)
-*.md
-README.txt
-*.ps1
-*.zip
-test
+# Nur diese Teile ausliefern (outputDirectory ist der Projektordner)
+/*
+!/index.html
+!/robots.txt
+!/sitemap.xml
+!/assets
+!/api
+!/package.json
+!/vercel.json

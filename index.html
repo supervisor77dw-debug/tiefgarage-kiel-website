@@ -185,15 +185,6 @@ h2{font-size:clamp(28px,8.4vw,40px)}main>section{padding:56px 0}.hero{display:bl
 @media(max-width:360px){.preisband li{grid-template-columns:28px 1fr;column-gap:8px}.preisband img{width:28px;height:28px}.preisband li{padding-right:8px}.preisband li+li{padding:0 0 0 8px}.preisband li .btn{padding-inline:2px;font-size:14px}}
 </style>
 <link href="/assets/tiefgarage-kiel-logo.png" rel="icon" type="image/png"/>
-<!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-Q7JT42FD3E"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-
-  gtag('config', 'G-Q7JT42FD3E');
-</script>
 </head>
 <body class="v-a"><a class="sprung" href="#inhalt">Zum Inhalt springen</a><div class="topbar"><div class="wrap nav"><a aria-label="Tiefgarage Kiel Startseite" class="brand-logo" href="#top"><img alt="Tiefgarage Kiel" src="/assets/v/logo.webp" width="560" height="199" decoding="async"/></a><button aria-controls="mobile-nav" aria-expanded="false" aria-label="Menü öffnen" class="hamburger-btn" id="nav-toggle" type="button"><span></span><span></span><span></span></button><nav aria-label="Hauptnavigation" class="nav-links" id="mobile-nav"><a href="#preise">Preise</a><a href="#vorteile">Vorteile</a><a href="#zugang">Zugang</a><a href="#plaene">Pläne</a><a href="#lage">Lage</a><a href="#kontakt">Kontakt</a></nav><a class="nav-cta" href="#kontakt">Anfrage stellen</a></div></div>
 
@@ -335,7 +326,7 @@ h2{font-size:clamp(28px,8.4vw,40px)}main>section{padding:56px 0}.hero{display:bl
   form.appendChild(formGuard);
 
   // Track form load time for spam detection
-  const formLoadTime = Date.now();
+  const formLoadTime = performance.now();
 
   function showMessage(text, isSuccess) {
     messageDiv.textContent = text;
@@ -353,6 +344,11 @@ h2{font-size:clamp(28px,8.4vw,40px)}main>section{padding:56px 0}.hero{display:bl
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!form.checkValidity()) {
+      form.reportValidity();
+      showMessage('Bitte füllen Sie die Pflichtfelder aus und bestätigen Sie den Datenschutzhinweis.', false);
+      return;
+    }
     console.info('[Form] form_submit_started');
     let stage = 'submit_started';
     let response;
@@ -374,7 +370,8 @@ h2{font-size:clamp(28px,8.4vw,40px)}main>section{padding:56px 0}.hero{display:bl
         start: document.getElementById('start').value || '',
         message: document.getElementById('message').value || '',
         company_website: formGuard.value || '',
-        timestamp: formLoadTime,
+        privacy: document.getElementById('privacy').checked,
+        dauer: Math.round(performance.now() - formLoadTime),
       };
 
       const privacyAccepted = document.getElementById('privacy').checked;
@@ -404,7 +401,9 @@ h2{font-size:clamp(28px,8.4vw,40px)}main>section{padding:56px 0}.hero{display:bl
       }
 
       stage = 'show_success';
-      showMessage('Vielen Dank. Ihre Anfrage wurde erfolgreich übermittelt. Wir melden uns kurzfristig bei Ihnen.', true);
+      showMessage(result.confirmationSent
+        ? 'Vielen Dank. Ihre Anfrage wurde erfolgreich übermittelt. Wir melden uns kurzfristig bei Ihnen.'
+        : 'Vielen Dank. Ihre Anfrage ist bei uns angekommen. Die Bestätigungsmail konnte nicht versendet werden; bitte senden Sie die Anfrage nicht erneut.', true);
       resetForm();
     } catch (error) {
       console.error('[Form] FORM ERROR', {
@@ -417,7 +416,8 @@ h2{font-size:clamp(28px,8.4vw,40px)}main>section{padding:56px 0}.hero{display:bl
       });
       const errorId = result?.requestId;
       const errorIdText = errorId ? `\nFehler-ID: ${errorId}` : '';
-      showMessage(`Ihre Anfrage konnte leider nicht gesendet werden. Bitte versuchen Sie es erneut oder schreiben Sie uns direkt an anfrage@tiefgarage-kiel.de.${errorIdText}`, false);
+      const grund = result?.error || 'Ihre Anfrage konnte leider nicht gesendet werden. Bitte versuchen Sie es erneut oder schreiben Sie uns direkt an anfrage@tiefgarage-kiel.de.';
+      showMessage(`${grund}${errorIdText}`, false);
     } finally {
       // Re-enable submit button
       submitBtn.disabled = false;

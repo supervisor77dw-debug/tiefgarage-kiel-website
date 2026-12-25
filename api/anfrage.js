@@ -1,11 +1,52 @@
+import { createHash, randomUUID } from 'node:crypto';
+
 const validateEmail = (email) => {
-  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const re = /^[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u;
   return re.test(email) && email.length <= 254;
 };
 
 const sanitizeString = (str, maxLen = 1000) => {
   if (typeof str !== 'string') return '';
   return str.trim().slice(0, maxLen);
+};
+
+// Mengenbegrenzung im Speicher: gilt je laufender Instanz und ersetzt keine Regel in der Vercel-Firewall.
+const zaehler = new Map();
+const zuViele = (schluessel, max, fensterMs) => {
+  const jetzt = Date.now();
+  if (zaehler.size > 5000) zaehler.clear();
+  const zeiten = (zaehler.get(schluessel) || []).filter((t) => jetzt - t < fensterMs);
+  zeiten.push(jetzt);
+  zaehler.set(schluessel, zeiten);
+  return zeiten.length > max;
+};
+
+const EIGENE_HOSTS = ['www.tiefgarage-kiel.de', 'tiefgarage-kiel.de'];
+const fremdeHerkunft = (headers) => {
+  if (!headers.origin) return false;
+  try {
+    const host = new URL(headers.origin).host;
+    return !EIGENE_HOSTS.includes(host) && host !== headers.host;
+  } catch {
+    return true;
+  }
+};
+
+// Zeitlimit und Idempotenzschlüssel: gleiche Mail binnen 24 Stunden wird von Resend nicht doppelt versendet.
+const sendeMail = async (apiKey, mail, anlass = '') => {
+  const body = JSON.stringify(mail);
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+      'Idempotency-Key': createHash('sha256').update(body + anlass).digest('hex'),
+    },
+    body,
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) return null;
+  return (await res.json()).id || null;
 };
 
 const normalizeType = (typeStr) => {
@@ -108,22 +149,12 @@ const escapeHtml = (value) => String(value)
   .replace(/'/g, '&#039;');
 
 const buildConfirmationEmail = (data) => {
-  const startRow = data.start
-    ? `Gewünschter Mietbeginn: ${data.start}\n`
-    : '';
-  const startHtml = data.start
-    ? `<tr>
-              <td width="42%" style="padding:0 0 10px 0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#66717D;">Gewünschter Mietbeginn</td>
-              <td style="padding:0 0 10px 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#1F2933;font-weight:bold;">${escapeHtml(data.start)}</td>
-            </tr>`
-    : '';
   const text = `Vielen Dank für Ihre Anfrage zu einem Stellplatz in der Tiefgarage Kiel.
 
 Wir haben Ihre Nachricht erhalten und melden uns kurzfristig zur aktuellen Verfügbarkeit des gewünschten Stellplatzes.
 
 Ihre Anfrage
 Stellplatzart: ${data.type}
-${startRow}Name: ${data.name}
 
 Tiefgarage Kiel
 Eckernförder Straße 85–87
@@ -186,11 +217,6 @@ Diese Nachricht wurde automatisch als Bestätigung Ihrer Stellplatzanfrage verse
                         <td width="42%" style="padding:0 0 10px 0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#66717D;">Stellplatzart</td>
                         <td style="padding:0 0 10px 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#1F2933;font-weight:bold;">${escapeHtml(data.type)}</td>
                       </tr>
-                      ${startHtml}
-                      <tr>
-                        <td width="42%" style="padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#66717D;">Name</td>
-                        <td style="padding:0 0 8px 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#1F2933;font-weight:bold;">${escapeHtml(data.name)}</td>
-                      </tr>
                     </table>
                   </td>
                 </tr>
@@ -230,17 +256,13 @@ Diese Nachricht wurde automatisch als Bestätigung Ihrer Stellplatzanfrage verse
 };
 
 export default async (req, res) => {
-  const requestId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substr(2, 9);
+  const requestId = randomUUID();
+  // Nur technische Zustände protokollieren, keine Eingaben oder Gerätedaten
   const diagnostics = {
     requestId,
-    timestamp: null,
-    userAgent: req.headers['user-agent'] || '',
-    requestReceived: true,
     validationPassed: false,
-    honeypotEmpty: false,
-    timingPassed: false,
-    resendInternalAttempted: false,
-    resendInternalSuccess: false,
+    internalAttempted: false,
+    internalSuccess: false,
     confirmationAttempted: false,
     confirmationSuccess: false,
     httpStatus: null,
@@ -257,12 +279,21 @@ export default async (req, res) => {
     console.log(`[anfrage:${requestId}] diagnostic ${JSON.stringify(diagnostics)}`);
     return res.status(status).json(payload);
   };
+  const ablehnen = (status, grund, error) => {
+    logError('validation', grund);
+    return respond(status, { ok: false, error, requestId });
+  };
 
   log('request_received');
 
   if (req.method !== 'POST') {
     logError('request', 'method_not_post');
     return respond(405, { ok: false, error: 'Method not allowed', requestId });
+  }
+
+  if (fremdeHerkunft(req.headers)) return ablehnen(403, 'origin', 'Anfrage nicht zulässig');
+  if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
+    return ablehnen(415, 'content_type', 'Anfrage nicht zulässig');
   }
 
   const apiKey = process.env.RESEND_API_KEY;
@@ -273,160 +304,83 @@ export default async (req, res) => {
     logError('environment', 'missing_configuration');
     return respond(500, { ok: false, error: 'Konfiguration nicht vollständig. Bitte später erneut versuchen.', requestId });
   }
-  
-  log('env_ok');
 
-  const { type, name, phone, email, start, message, company_website, timestamp } = req.body || {};
-  diagnostics.timestamp = typeof timestamp === 'number' || typeof timestamp === 'string' ? timestamp : null;
+  const { type, name, phone, email, start, message, company_website, privacy, dauer } = req.body || {};
 
-  log('body_parsed');
-
-  // Honeypot check
-  const honeypot = sanitizeString(company_website);
-  diagnostics.honeypotEmpty = honeypot.length === 0;
-  if (honeypot) {
+  // Honeypot
+  if (sanitizeString(company_website)) {
     logError('spam_check', 'honeypot');
     return respond(200, { ok: true, message: 'Anfrage erhalten', requestId });
   }
 
-  // Time check: reject if submitted too quickly
-  if (timestamp) {
-    const submittedAt = parseInt(timestamp, 10);
-    const now = Date.now();
-    const diff = now - submittedAt;
-    if (diff < 2000) {
-      logError('validation', 'timing_too_fast');
-      return respond(400, { ok: false, error: 'Bitte etwas gedulden vor dem Absenden.', requestId });
-    }
+  // Verweildauer misst der Browser selbst, damit eine falsch gehende Geräteuhr nicht stört
+  if (typeof dauer !== 'number' || !(dauer >= 2000)) {
+    return ablehnen(400, 'timing', 'Bitte laden Sie die Seite neu und warten Sie vor dem Absenden einen Moment.');
   }
-  diagnostics.timingPassed = true;
+  if (privacy !== true) return ablehnen(400, 'consent', 'Bitte bestätigen Sie den Datenschutzhinweis.');
+  if (!name || !email || !type) return ablehnen(400, 'required_fields_missing', 'Erforderliche Felder fehlen');
 
-  // Validate required fields
-  if (!name || !email || !type) {
-    logError('validation', 'required_fields_missing');
-    return respond(400, { ok: false, error: 'Erforderliche Felder fehlen', requestId });
+  const emailData = {
+    type: normalizeType(sanitizeString(type, 100)),
+    name: sanitizeString(name, 100),
+    phone: sanitizeString(phone, 50) || '(nicht angegeben)',
+    email: sanitizeString(email, 255),
+    start: sanitizeString(start, 100),
+    message: sanitizeString(message, 3000),
+  };
+  if (!emailData.name || !validateEmail(emailData.email) || !emailData.type) {
+    return ablehnen(400, 'invalid_input', 'Bitte prüfen Sie Stellplatzart, Name und E-Mail-Adresse.');
   }
 
-  // Sanitize and validate
-  const sanitizedName = sanitizeString(name, 100);
-  const sanitizedPhone = sanitizeString(phone, 50);
-  const sanitizedEmail = sanitizeString(email, 254);
-  const sanitizedStart = sanitizeString(start, 100);
-  const sanitizedMessage = sanitizeString(message, 3000);
-  const normalizedType = normalizeType(sanitizeString(type, 100));
-
-  if (!sanitizedName || !validateEmail(sanitizedEmail) || !normalizedType) {
-    logError('validation', 'invalid_input');
-    return respond(400, { ok: false, error: 'Ungültige Eingabedaten', requestId });
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unbekannt';
+  if (zuViele(`ip:${ip}`, 5, 10 * 60 * 1000) || zuViele(`an:${emailData.email.toLowerCase()}`, 3, 60 * 60 * 1000)) {
+    return ablehnen(429, 'rate_limit', 'Zu viele Anfragen. Bitte versuchen Sie es später erneut oder schreiben Sie an anfrage@tiefgarage-kiel.de.');
   }
 
   diagnostics.validationPassed = true;
   log('validation_ok');
 
-  // Prepare email data
-  const emailData = {
-    type: normalizedType,
-    name: sanitizedName,
-    phone: sanitizedPhone || '(nicht angegeben)',
-    email: sanitizedEmail,
-    start: sanitizedStart,
-    message: sanitizedMessage,
-  };
-
-  const subject = `Neue Stellplatzanfrage – ${normalizedType}`;
-  const { text: internalText, html: internalHtml } = buildInternalEmail(emailData);
-  const { text: confirmText, html: confirmHtml } = buildConfirmationEmail(emailData);
+  const internal = buildInternalEmail(emailData);
+  const confirmation = buildConfirmationEmail(emailData);
+  const unklar = 'Der Versand konnte nicht bestätigt werden. Bitte schreiben Sie uns an anfrage@tiefgarage-kiel.de.';
 
   try {
-    log('resend_internal_start');
-    diagnostics.resendInternalAttempted = true;
-    const internalRes = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        from: contactFrom,
-        to: contactTo,
-        reply_to: sanitizedEmail,
-        subject: subject,
-        text: internalText,
-        html: internalHtml,
-      }),
+    diagnostics.internalAttempted = true;
+    const id = await sendeMail(apiKey, {
+      from: contactFrom,
+      to: contactTo,
+      reply_to: emailData.email,
+      subject: `Neue Stellplatzanfrage – ${emailData.type}`,
+      text: internal.text,
+      html: internal.html,
     });
-
-    if (!internalRes.ok) {
+    if (!id) {
       logError('resend_internal', 'request_failed');
-      return respond(500, { ok: false, error: 'Anfrage konnte nicht versendet werden. Bitte versuchen Sie es später erneut.', requestId });
+      return respond(502, { ok: false, error: unklar, requestId });
     }
-
-    const internalData = await internalRes.json();
-    const internalEmailId = internalData.id;
-    if (!internalEmailId) {
-      logError('resend_internal', 'missing_email_id');
-      return respond(500, { ok: false, error: 'Anfrage konnte nicht versendet werden. Bitte versuchen Sie es später erneut.', requestId });
-    }
-    diagnostics.resendInternalSuccess = true;
-    console.log(`[anfrage:${requestId}] resend_internal_success id=${internalEmailId}`);
-
-    log('resend_confirmation_start');
-    diagnostics.confirmationAttempted = true;
-    const confirmRes = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        from: contactFrom,
-        to: sanitizedEmail,
-        reply_to: 'anfrage@tiefgarage-kiel.de',
-        subject: 'Ihre Stellplatzanfrage – Tiefgarage Kiel',
-        text: confirmText,
-        html: confirmHtml,
-      }),
-    });
-
-    if (!confirmRes.ok) {
-      logError('resend_confirmation', 'request_failed');
-      log('response_200');
-      return respond(200, {
-        ok: true,
-        internalSent: true,
-        confirmationSent: false,
-        requestId, 
-        internalEmailId 
-      });
-    } else {
-      const confirmData = await confirmRes.json();
-      const confirmEmailId = confirmData.id;
-      if (!confirmEmailId) {
-        logError('resend_confirmation', 'missing_email_id');
-        log('response_200');
-        return respond(200, {
-          ok: true,
-          internalSent: true,
-          confirmationSent: false,
-          requestId,
-          internalEmailId
-        });
-      }
-      diagnostics.confirmationSuccess = true;
-      console.log(`[anfrage:${requestId}] resend_confirmation_success id=${confirmEmailId}`);
-      log('response_200');
-      return respond(200, {
-        ok: true,
-        internalSent: true,
-        confirmationSent: true,
-        requestId, 
-        internalEmailId,
-        confirmEmailId
-      });
-    }
+    diagnostics.internalSuccess = true;
   } catch (error) {
-    diagnostics.technicalException = error instanceof Error ? error.message : 'unknown_error';
-    logError('handler', 'unexpected_error');
-    return respond(500, { ok: false, error: 'Ein Fehler ist aufgetreten. Bitte versuchen Sie es später erneut.', requestId });
+    diagnostics.technicalException = error?.name || 'unknown_error';
+    logError('resend_internal', 'unexpected_error');
+    return respond(502, { ok: false, error: unklar, requestId });
   }
+
+  // Ab hier ist die Anfrage angekommen: ein Fehler der Bestätigung ist kein Fehler der Anfrage
+  try {
+    diagnostics.confirmationAttempted = true;
+    diagnostics.confirmationSuccess = Boolean(await sendeMail(apiKey, {
+      from: contactFrom,
+      to: emailData.email,
+      reply_to: 'anfrage@tiefgarage-kiel.de',
+      subject: 'Ihre Stellplatzanfrage – Tiefgarage Kiel',
+      text: confirmation.text,
+      html: confirmation.html,
+    }, internal.text));
+    if (!diagnostics.confirmationSuccess) logError('resend_confirmation', 'request_failed');
+  } catch (error) {
+    diagnostics.technicalException = error?.name || 'unknown_error';
+    logError('resend_confirmation', 'unexpected_error');
+  }
+
+  return respond(200, { ok: true, internalSent: true, confirmationSent: diagnostics.confirmationSuccess, requestId });
 };
